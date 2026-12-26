@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "powershell": "python .github/hooks/notify_discord.py",
+        "bash": "python3 .github/hooks/notify_discord.py",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
