@@ -62,6 +62,7 @@ class DiscordPopout(QMainWindow):
 
         self.messages = []
         self.team_status = {}  # メンバー名 → 現在のフェーズ
+        self.notice_card = None  # 見出しなしメッセージのお知らせカード（1枚だけ表示）
 
         self.setup_ui()
         self.set_connection_status("connecting")
@@ -271,15 +272,33 @@ class DiscordPopout(QMainWindow):
             self.team_scroll.verticalScrollBar().setValue(0)
 
         elif message_type == "personal":
+            # do / advice / phase の見出し行がない（フェーズのルール外の返答など）場合は、
+            # 今の表示を消さずに「アドバイス」欄の先頭へお知らせカードを1枚だけ出す
+            # 2回目以降は前のお知らせカードだけを差し替える（通常のカードは残す）
+            has_header = any(
+                line.strip().lower() in ("do", "advice", "phase")
+                for line in content.strip().splitlines()
+            )
+            if not has_header:
+                if content.strip():
+                    self.remove_notice_card()
+                    self.notice_card = self.create_card(content.strip(), timestamp, notice=True)
+                    self.advice_layout.insertWidget(0, self.notice_card)
+                    self.advice_scroll.verticalScrollBar().setValue(0)
+                return
+
             sections = self.split_personal_message(content)
 
             # フェーズが含まれているときだけ更新する（ないときは前の表示のまま）
             if sections["phase"]:
                 self.phase_label.setText(f"フェーズ: {sections['phase'].splitlines()[0]}")
 
-            # 個人用は「やること」「アドバイス」の両方をリセットする
-            self.clear_layout(self.todo_layout)
+            # 「アドバイス」欄はリセットする（お知らせカードも一緒に消える）
             self.clear_layout(self.advice_layout)
+            self.notice_card = None
+            # advice だけのメッセージ（個人チャットでの質問への回答）では「やること」は残す
+            if sections["do"] or sections["phase"]:
+                self.clear_layout(self.todo_layout)
 
             # 中身がある欄にだけ表示する
             targets = (
@@ -291,13 +310,27 @@ class DiscordPopout(QMainWindow):
                     target_layout.addWidget(self.create_card(sections[kind], timestamp))
                     target_scroll.verticalScrollBar().setValue(0)
 
-    def create_card(self, content, timestamp): # メッセージ1件分のカードを作る
+    def remove_notice_card(self): # 表示中のお知らせカードがあれば消す
+        if self.notice_card is not None:
+            self.advice_layout.removeWidget(self.notice_card)
+            self.notice_card.deleteLater()
+            self.notice_card = None
+
+    def create_card(self, content, timestamp, notice=False): # メッセージ1件分のカードを作る
         card = QFrame()
-        card.setStyleSheet("""
-            QFrame {
+        # お知らせカード（見出しなしのメッセージ）は左に色線を付けて通常のカードと区別する
+        # QLabel も QFrame の一種なので、名前で指定してカード本体にだけ適用する
+        border = "border-left: 3px solid #e5b454;" if notice else ""
+        card.setObjectName("card")
+        card.setStyleSheet(f"""
+            QFrame#card {{
                 background-color: #232731;
                 border-radius: 8px;
-            }
+                {border}
+            }}
+            QLabel {{
+                background-color: transparent;
+            }}
         """)
 
         layout = QVBoxLayout(card)
